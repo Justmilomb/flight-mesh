@@ -1,4 +1,4 @@
-const CACHE = 'flight-mesh-v2';
+const CACHE = 'flight-mesh-v3';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-180.png'];
 
 self.addEventListener('install', e => {
