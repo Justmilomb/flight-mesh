@@ -60,6 +60,12 @@ label{display:block;font-size:12px;color:var(--mut);margin:12px 0 4px}
 .hint{margin-top:14px;font-size:12px;color:var(--mut);line-height:1.5}
 code{background:#0e1428;border:1px solid var(--line);border-radius:5px;padding:1px 5px;font-size:12px}
 .hidden{display:none!important}
+.overlay{position:fixed;inset:0;background:rgba(4,7,18,.84);display:flex;align-items:center;justify-content:center;padding:18px;z-index:10;overflow:auto}
+.overlay .card{max-width:400px}
+.qrbox{background:#fff;padding:10px;border-radius:12px;display:inline-block;margin:6px 0 12px}
+.qrbox svg{display:block;width:min(250px,66vw);height:auto}
+.relaytext{background:#0e1428;border:1px solid var(--line);border-radius:10px;padding:12px;font-size:17px;white-space:pre-wrap;word-break:break-word;margin:0 0 14px}
+a.primary{display:block;text-align:center;text-decoration:none}
 </style>
 </head>
 <body>
@@ -84,7 +90,7 @@ code{background:#0e1428;border:1px solid var(--line);border-radius:5px;padding:1
     <label for="phone">Satellite / SMS contact (optional)</label>
     <input id="phone" placeholder="+44 7700 900000" autocomplete="off" inputmode="tel">
     <button class="primary" id="start" type="button">Start</button>
-    <div class="hint">Both people must use the same channel code. The other side can also just subscribe to <code>ntfy.sh/&lt;code&gt;</code> in the ntfy app and reply from there.</div>
+    <div class="hint">Both of you open this same page with the same channel code. The ✈︎ button hands a message to the Messages app, which sends it over the iPhone satellite link when there's no signal.</div>
   </div>
 </div>
 
@@ -97,8 +103,28 @@ code{background:#0e1428;border:1px solid var(--line);border-radius:5px;padding:1
   </div>
 </div>
 
+<div id="qrmodal" class="overlay hidden">
+  <div class="card" style="text-align:center">
+    <h2>Relay via a nearby phone</h2>
+    <p>Somebody next to you with satellite lock scans this with their Camera and sends it through their Messages app to <strong id="qrtarget"></strong>.</p>
+    <div class="qrbox" id="qr"></div>
+    <button class="primary" id="qrclose" type="button">Done</button>
+  </div>
+</div>
+
+<div id="relaymodal" class="overlay hidden">
+  <div class="card">
+    <h2 id="relayhead">Relay</h2>
+    <p id="relaysub"></p>
+    <div class="relaytext" id="relaytext"></div>
+    <a class="primary" id="relaygo" href="#">✈︎ Send via Messages</a>
+    <button class="ghost" id="relayclose" type="button" style="display:block;margin:10px auto 0">dismiss</button>
+  </div>
+</div>
+
+<script src="qrcode.js"></script>
 <script>
-const NTFY = 'https://ntfy.sh';
+const SERVERS = ['https://ntfy.adminforge.de', 'https://ntfy.envs.net', 'https://ntfy.mzte.de', 'https://ntfy.sh'];
 const $ = s => document.querySelector(s);
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v) } catch { return d } },
@@ -107,7 +133,8 @@ const store = {
 
 let config = store.get('fm-config', null);
 let messages = store.get('fm-messages', []);
-let since = store.get('fm-since', 'all');
+let sinceMap = store.get('fm-since', {});
+if (!sinceMap || typeof sinceMap !== 'object') sinceMap = {};
 let busy = false, syncOk = false, lastSync = 0;
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -117,8 +144,60 @@ const save = () => { messages = messages.slice(-300); store.set('fm-messages', m
 function queuedCount() { return messages.filter(m => m.dir === 'out' && (m.status === 'queued' || m.status === 'failed')).length }
 
 function smsUrl(phone, text) {
-  return 'sms:' + encodeURIComponent(phone).replace(/%20/g, '') + '&body=' + encodeURIComponent(text);
+  return 'sms:' + phone.replace(/[^\d+]/g, '') + '&body=' + encodeURIComponent(text);
 }
+
+const b64u = s => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
+
+function readRelay() {
+  const h = location.hash;
+  if (!h.startsWith('#r=')) return null;
+  try {
+    const o = JSON.parse(unb64u(h.slice(3)));
+    if (o && typeof o.m === 'string' && o.m) return { from: String(o.f || 'Someone'), text: o.m, to: String(o.t || '') };
+  } catch {}
+  return null;
+}
+
+function showRelayCard(r) {
+  const key = location.hash.slice(3);
+  const done = store.get('fm-relayed', []).includes(key);
+  $('#relayhead').textContent = 'Relay from ' + r.from;
+  $('#relaysub').textContent = done ? 'Already handed to Messages on this phone. Reopen it here if you need to send again.' : 'No signal? Tap below, press Send in Messages, and point the phone at the sky. Your satellite link delivers it.';
+  $('#relaytext').textContent = r.text;
+  const a = $('#relaygo');
+  a.href = r.to ? smsUrl(r.to, r.text + ' — ' + r.from) : '#';
+  a.style.opacity = r.to ? '1' : '.45';
+  a.onclick = e => {
+    if (!r.to) { e.preventDefault(); return }
+    const list = store.get('fm-relayed', []);
+    if (!list.includes(key)) { list.push(key); store.set('fm-relayed', list.slice(-50)) }
+    $('#relaymodal').classList.add('hidden');
+  };
+  $('#relaymodal').classList.remove('hidden');
+}
+$('#relayclose').onclick = () => $('#relaymodal').classList.add('hidden');
+
+function showQr(m) {
+  if (!config.phone) return;
+  const payload = b64u(JSON.stringify({ f: config.name, m: m.text, t: config.phone }));
+  const url = location.origin + location.pathname + '#r=' + payload;
+  const box = $('#qr');
+  box.dataset.url = url;
+  box.innerHTML = '';
+  if (typeof qrcode === 'function') {
+    try {
+      const q = qrcode(0, 'M');
+      q.addData(url);
+      q.make();
+      box.innerHTML = q.createSvgTag(4, 16);
+    } catch { box.textContent = 'Message too long for one QR — shorten it.' }
+  } else { box.textContent = 'QR library missing.' }
+  $('#qrtarget').textContent = config.phone;
+  $('#qrmodal').classList.remove('hidden');
+}
+$('#qrclose').onclick = () => $('#qrmodal').classList.add('hidden');
 
 function handOff(m) {
   if (!config.phone) return;
@@ -154,35 +233,52 @@ function render() {
       const dotCls = !pending ? ' sent' : (m.status === 'sat' ? ' sat' : '');
       const label = !pending ? 'sent' : (m.status === 'sat' ? 'via Messages' : (m.status === 'failed' ? 'retrying' : 'queued'));
       const st = mine ? '<span class="dot' + dotCls + '"></span>' + label : '';
-      const act = (mine && pending && config.phone) ? '<br><button class="act" data-i="' + i + '" type="button">✈︎ ' + (m.status === 'sat' ? 'reopen in Messages' : 'send via Messages') + '</button>' : '';
+      let act = '';
+      if (mine && pending && config.phone) {
+        act = '<br><button class="act" data-act="msg" data-i="' + i + '" type="button">✈︎ ' + (m.status === 'sat' ? 'reopen in Messages' : 'send via Messages') + '</button>' +
+              ' <button class="act" data-act="qr" data-i="' + i + '" type="button">▦ relay via nearby phone</button>';
+      }
       return '<div class="row ' + (mine ? 'out' : 'in') + '"><div class="bubble' + (pending ? ' pending' : '') + '">' +
         '<div class="meta"><span>' + who + ' · ' + hhmm(m.ts) + '</span>' + st + '</div>' +
         esc(m.text) + act + '</div></div>';
     }).join('');
-    list.querySelectorAll('.act').forEach(b => { b.onclick = () => handOff(messages[+b.dataset.i]) });
+    list.querySelectorAll('.act').forEach(b => {
+      b.onclick = () => {
+        const m = messages[+b.dataset.i];
+        if (b.dataset.act === 'qr') showQr(m); else handOff(m);
+      };
+    });
   }
   if (stick) list.scrollTop = list.scrollHeight;
   setStatus();
 }
 
+async function fetchT(url, opts, ms) {
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(), ms || 6000);
+  try { return await fetch(url, Object.assign({ signal: c.signal }, opts || {})) } finally { clearTimeout(t) }
+}
+
 async function publish(m) {
-  const r = await fetch(NTFY, {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ topic: config.channel, title: config.name, message: m.text, tags: ['airplane'] })
-  });
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  const j = await r.json();
-  if (!j || !j.id) throw new Error('unexpected reply');
-  return j.id;
+  const body = JSON.stringify({ topic: config.channel, title: config.name, message: m.text, tags: ['airplane'] });
+  for (const s of SERVERS) {
+    try {
+      const r = await fetchT(s + '/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+      if (!r.ok) continue;
+      const j = await r.json();
+      if (j && j.id) return { id: j.id, src: s };
+    } catch {}
+  }
+  throw new Error('all relays failed');
 }
 
 async function flush() {
   const pending = messages.filter(m => m.dir === 'out' && m.status !== 'sent' && m.status !== 'sat');
   for (const m of pending) {
     try {
-      const id = await publish(m);
-      m.id = id;
+      const res = await publish(m);
+      m.id = res.id;
+      m.src = res.src;
       m.status = 'sent';
       syncOk = true;
       lastSync = Date.now();
@@ -197,26 +293,37 @@ async function flush() {
 }
 
 async function poll() {
-  const r = await fetch(NTFY + '/' + encodeURIComponent(config.channel) + '/json?poll=1&since=' + encodeURIComponent(since), { cache: 'no-store' });
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  const text = await r.text();
-  const ids = new Set(messages.map(m => m.id).filter(Boolean));
-  let changed = false, last = null;
-  for (const line of text.split('\n')) {
-    const t = line.trim();
-    if (!t) continue;
-    let e;
-    try { e = JSON.parse(t) } catch { continue }
-    if (e.event !== 'message' || !e.id) continue;
-    last = e.id;
-    if (ids.has(e.id)) continue;
-    ids.add(e.id);
-    if (e.title === config.name) continue;
-    messages.push({ id: e.id, dir: 'in', from: e.title || 'Them', text: e.message || '', ts: (e.time || Math.floor(Date.now() / 1000)) * 1000, status: 'sent' });
-    changed = true;
+  let any = false, changed = false;
+  const seen = new Set();
+  for (const m of messages) if (m.id) seen.add((m.src || '') + '|' + m.id);
+  for (const s of SERVERS) {
+    try {
+      const r = await fetchT(s + '/' + encodeURIComponent(config.channel) + '/json?poll=1&since=' + encodeURIComponent(sinceMap[s] || 'all'), { cache: 'no-store' });
+      if (!r.ok) continue;
+      const text = await r.text();
+      const tt = text.trim();
+      if (tt && tt[0] !== '{') continue;
+      any = true;
+      let last = null;
+      for (const line of tt ? tt.split('\n') : []) {
+        const t = line.trim();
+        if (!t) continue;
+        let e;
+        try { e = JSON.parse(t) } catch { continue }
+        if (e.event !== 'message' || !e.id) continue;
+        last = e.id;
+        const key = s + '|' + e.id;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (e.title === config.name) continue;
+        messages.push({ id: e.id, src: s, dir: 'in', from: e.title || 'Them', text: e.message || '', ts: (e.time || Math.floor(Date.now() / 1000)) * 1000, status: 'sent' });
+        changed = true;
+      }
+      if (last && sinceMap[s] !== last) { sinceMap[s] = last; store.set('fm-since', sinceMap) }
+    } catch {}
   }
-  if (last && last !== since) { since = last; store.set('fm-since', since) }
   if (changed) { messages.sort((a, b) => a.ts - b.ts); save(); render() }
+  return any;
 }
 
 async function tick() {
@@ -225,9 +332,8 @@ async function tick() {
   try {
     if (!navigator.onLine) throw new Error('offline');
     if (!(await flush())) throw new Error('send failed');
-    await poll();
-    syncOk = true;
-    lastSync = Date.now();
+    syncOk = await poll();
+    if (syncOk) lastSync = Date.now();
   } catch {
     syncOk = false;
   }
@@ -300,7 +406,7 @@ $('#start').onclick = () => {
 $('#invite').onclick = async () => {
   if (!config) return;
   const url = location.origin + location.pathname;
-  const text = 'Flight Mesh (offline queue chat): open ' + url + ' and use name "' + config.name + '" + channel code ' + config.channel + ' — or subscribe to ntfy.sh/' + config.channel + ' in the ntfy app.';
+  const text = 'Flight Mesh (offline queue chat): open ' + url + ' and use name "' + config.name + '" + channel code ' + config.channel + '. Open it once on Wi-Fi now so it works on the plane.';
   try {
     if (navigator.share) { await navigator.share({ title: 'Flight Mesh', text }) }
     else { await navigator.clipboard.writeText(text); $('#invite').textContent = 'copied'; setTimeout(() => { $('#invite').textContent = 'invite' }, 1500) }
@@ -327,6 +433,15 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
 }
 
 if (config) showChat(); else showSetup();
+
+(function () {
+  const r = readRelay();
+  if (r) showRelayCard(r);
+})();
+window.addEventListener('hashchange', () => {
+  const r = readRelay();
+  if (r) showRelayCard(r);
+});
 </script>
 </body>
 </html>

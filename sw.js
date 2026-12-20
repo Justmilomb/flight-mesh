@@ -1,8 +1,8 @@
-const CACHE = 'flight-mesh-v3';
-const FILES = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-180.png'];
+const CACHE = 'flight-mesh-v6';
+const FILES = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-180.png', './qrcode.js'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
