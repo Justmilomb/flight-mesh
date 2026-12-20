@@ -99,7 +99,7 @@ a.primary{display:block;text-align:center;text-decoration:none}
     <label for="phone">Satellite / SMS contact (optional)</label>
     <input id="phone" placeholder="+44 7700 900000" autocomplete="off" inputmode="tel">
     <button class="primary" id="start" type="button">Start</button>
-    <div class="hint">Both of you open this same page with the same channel code. The ✈︎ button hands a message to the Messages app, which sends it over the iPhone satellite link when there's no signal.</div>
+    <div class="hint">One room = one channel code. Anyone who opens <code>…?c=CODE</code> (the invite link) lands straight in the chat as a guest and can message. The ✈︎ button hands a message to the Messages app, which sends it over the iPhone satellite link when there's no signal.</div>
   </div>
 </div>
 
@@ -144,12 +144,13 @@ const store = {
 
 (function () {
   const q = new URLSearchParams(location.search);
-  const n = q.get('n'), c = q.get('c'), p = q.get('p');
-  if (n && c) {
-    const cur = store.get('fm-config', null);
-    const same = cur && cur.channel === c.toLowerCase() && cur.name === n;
-    store.set('fm-config', { name: n, channel: c.toLowerCase().replace(/[^a-z0-9_-]/g, ''), phone: p || (same ? cur.phone : '') || '' });
-  }
+  const c0 = (q.get('c') || q.get('room') || '').toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  const n = q.get('n'), p = q.get('p');
+  if (!c0) return;
+  const cur = store.get('fm-config', null);
+  const sameRoom = cur && cur.channel === c0;
+  const name = n || (sameRoom ? cur.name : 'Guest ' + Math.floor(10 + Math.random() * 90));
+  store.set('fm-config', { name, channel: c0, phone: p || (sameRoom ? cur.phone : '') || '' });
 })();
 
 let config = store.get('fm-config', null);
@@ -454,8 +455,8 @@ $('#start').onclick = () => {
 };
 $('#invite').onclick = async () => {
   if (!config) return;
-  const url = location.origin + location.pathname;
-  const text = 'Flight Mesh (offline queue chat): open ' + url + ' and use name "' + config.name + '" + channel code ' + config.channel + '. Open it once on Wi-Fi now so it works on the plane.';
+  const url = location.origin + location.pathname + '?c=' + encodeURIComponent(config.channel);
+  const text = 'Join the Flight Mesh room (works on the plane with no signal — open it once on Wi-Fi first): ' + url + ' — just open it and type. Anyone in the room sees it; it sends when there is signal or via satellite with the ✈︎ button.';
   try {
     if (navigator.share) { await navigator.share({ title: 'Flight Mesh', text }) }
     else { await navigator.clipboard.writeText(text); $('#invite').textContent = 'copied'; setTimeout(() => { $('#invite').textContent = 'invite' }, 1500) }
