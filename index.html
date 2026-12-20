@@ -60,6 +60,9 @@ label{display:block;font-size:12px;color:var(--mut);margin:12px 0 4px}
 .hint{margin-top:14px;font-size:12px;color:var(--mut);line-height:1.5}
 code{background:#0e1428;border:1px solid var(--line);border-radius:5px;padding:1px 5px;font-size:12px}
 .hidden{display:none!important}
+#phbanner{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#1c2338;border-bottom:1px solid var(--line);font-size:13px;color:var(--mut);flex-wrap:wrap}
+#phbanner input{flex:1;min-width:150px;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:#0e1428;color:var(--txt);font-size:16px;outline:none}
+#phbanner button{background:#2f6bff;border:0;color:#fff;border-radius:8px;padding:8px 14px;font-weight:600;cursor:pointer}
 .overlay{position:fixed;inset:0;background:rgba(4,7,18,.84);display:flex;align-items:center;justify-content:center;padding:18px;z-index:10;overflow:auto}
 .overlay .card{max-width:400px}
 .qrbox{background:#fff;padding:10px;border-radius:12px;display:inline-block;margin:6px 0 12px}
@@ -75,6 +78,12 @@ a.primary{display:block;text-align:center;text-decoration:none}
   <button class="ghost hidden" id="invite">invite</button>
   <button class="ghost hidden" id="edit">settings</button>
 </header>
+
+<div id="phbanner" class="hidden">
+  <span>Texts at home go to:</span>
+  <input id="phone2" placeholder="+44 7700 900000" inputmode="tel" autocomplete="off">
+  <button id="phonesave" type="button">Save</button>
+</div>
 
 <div id="setup">
   <div class="card">
@@ -132,6 +141,16 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v) } catch { return d } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} }
 };
+
+(function () {
+  const q = new URLSearchParams(location.search);
+  const n = q.get('n'), c = q.get('c'), p = q.get('p');
+  if (n && c) {
+    const cur = store.get('fm-config', null);
+    const same = cur && cur.channel === c.toLowerCase() && cur.name === n;
+    store.set('fm-config', { name: n, channel: c.toLowerCase().replace(/[^a-z0-9_-]/g, ''), phone: p || (same ? cur.phone : '') || '' });
+  }
+})();
 
 let config = store.get('fm-config', null);
 let messages = store.get('fm-messages', []);
@@ -392,6 +411,7 @@ function showChat() {
   $('#invite').classList.remove('hidden');
   $('#title').textContent = config.name + ' · #' + config.channel;
   $('#sat').classList.toggle('hidden', !config.phone);
+  $('#phbanner').classList.toggle('hidden', !!config.phone);
   render();
   tick();
 }
@@ -441,6 +461,16 @@ $('#edit').onclick = () => {
   config = null;
   store.set('fm-config', null);
   showSetup();
+};
+$('#phonesave').onclick = () => {
+  if (!config) return;
+  const v = $('#phone2').value.trim();
+  if (!v) { $('#phone2').focus(); return }
+  config.phone = v;
+  store.set('fm-config', config);
+  $('#phbanner').classList.add('hidden');
+  $('#sat').classList.toggle('hidden', !config.phone);
+  render();
 };
 $('#send').onclick = () => send(false);
 $('#sat').onclick = () => send(true);
