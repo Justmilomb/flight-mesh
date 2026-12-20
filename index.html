@@ -108,6 +108,8 @@ a.primary{display:block;text-align:center;text-decoration:none}
     <h2>Relay via a nearby phone</h2>
     <p>Somebody next to you with satellite lock scans this with their Camera and sends it through their Messages app to <strong id="qrtarget"></strong>.</p>
     <div class="qrbox" id="qr"></div>
+    <div class="relaytext" id="qrtext" style="text-align:left;font-size:15px"></div>
+    <button class="ghost" id="qrcopy" type="button" style="margin:0 0 10px">copy text for any phone's Messages</button>
     <button class="primary" id="qrclose" type="button">Done</button>
   </div>
 </div>
@@ -195,8 +197,16 @@ function showQr(m) {
     } catch { box.textContent = 'Message too long for one QR — shorten it.' }
   } else { box.textContent = 'QR library missing.' }
   $('#qrtarget').textContent = config.phone;
+  $('#qrtext').textContent = 'To: ' + config.phone + '\n' + m.text + ' — ' + config.name;
   $('#qrmodal').classList.remove('hidden');
 }
+$('#qrcopy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($('#qrtext').textContent);
+    $('#qrcopy').textContent = 'copied';
+    setTimeout(() => { $('#qrcopy').textContent = "copy text for any phone's Messages" }, 1400);
+  } catch {}
+};
 $('#qrclose').onclick = () => $('#qrmodal').classList.add('hidden');
 
 function handOff(m) {
