@@ -1,0 +1,11 @@
+{
+  "name": "Flight Mesh",
+  "short_name": "Flight Mesh",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0b1020",
+  "theme_color": "#0e1428",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

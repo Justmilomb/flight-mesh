@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0e1428">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Flight Mesh">
+<meta name="format-detection" content="telephone=no">
+<title>Flight Mesh</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--card:#151b2e;--line:#252d44;--txt:#e8ecf5;--mut:#8b94ad;--me:#1d3a8a;--ok:#3ddc84;--warn:#ffb020}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--txt);font:15px/1.45 system-ui,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);background:#0e1428}
+header h1{font-size:16px;margin:0;flex:1;letter-spacing:.3px}
+.pill{font-size:12px;padding:3px 10px;border-radius:999px;background:#1c2338;border:1px solid var(--line);white-space:nowrap}
+.pill.on{color:var(--ok);border-color:#1f5a3a}
+.pill.off{color:var(--warn);border-color:#5a451f}
+.ghost{background:none;border:1px solid var(--line);color:var(--mut);border-radius:8px;padding:4px 9px;font-size:12px;cursor:pointer}
+#list{flex:1;overflow-y:auto;padding:14px 12px 8px;display:flex;flex-direction:column;gap:8px;min-height:0}
+.row{display:flex}
+.row.out{justify-content:flex-end}
+.bubble{max-width:80%;padding:8px 12px;border-radius:14px;background:var(--card);border:1px solid var(--line);white-space:pre-wrap;word-break:break-word}
+.row.out .bubble{background:var(--me);border-color:#2b4fae}
+.bubble.pending{opacity:.65;border-style:dashed}
+.meta{font-size:11px;color:var(--mut);margin-bottom:3px;display:flex;gap:6px;align-items:center}
+.row.out .meta{color:#b9c8f0}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--warn);display:inline-block}
+.dot.sent{background:var(--ok)}
+.empty{color:var(--mut);text-align:center;padding:30px 16px;font-size:14px}
+#bar{display:flex;gap:8px;padding:10px 12px;padding-bottom:calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:#0e1428;align-items:flex-end}
+#input{flex:1;resize:none;max-height:120px;min-height:42px;padding:9px 12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--txt);font-size:16px;line-height:1.35;outline:none}
+#name{width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:#0e1428;color:var(--txt);font-size:16px;outline:none}
+#name:focus,.field input:focus{border-color:#3a5bd9}
+.field input{font-size:16px!important}
+body{padding-top:env(safe-area-inset-top)}
+#input:focus{border-color:#3a5bd9}
+#send{background:#2f6bff;color:#fff;border:0;border-radius:12px;padding:0 18px;height:42px;font-weight:600;font-size:15px;cursor:pointer}
+#send:active{transform:scale(.97)}
+#setup{flex:1;display:flex;align-items:center;justify-content:center;padding:20px}
+.card{width:100%;max-width:380px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px}
+.card h2{margin:0 0 4px;font-size:18px}
+.card p{margin:0 0 16px;color:var(--mut);font-size:13px}
+label{display:block;font-size:12px;color:var(--mut);margin:12px 0 4px}
+.field{display:flex;gap:8px}
+.field input{flex:1;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:#0e1428;color:var(--txt);font:inherit;outline:none}
+.field input:focus{border-color:#3a5bd9}
+.field button{background:#1c2338;border:1px solid var(--line);color:var(--txt);border-radius:10px;padding:0 12px;cursor:pointer;font-size:13px;white-space:nowrap}
+.primary{width:100%;margin-top:18px;background:#2f6bff;border:0;color:#fff;border-radius:12px;padding:12px;font-weight:600;font-size:15px;cursor:pointer}
+.hint{margin-top:14px;font-size:12px;color:var(--mut);line-height:1.5}
+code{background:#0e1428;border:1px solid var(--line);border-radius:5px;padding:1px 5px;font-size:12px}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Flight Mesh</h1>
+  <span class="pill off" id="pill">offline</span>
+  <button class="ghost hidden" id="invite">invite</button>
+  <button class="ghost hidden" id="edit">settings</button>
+</header>
+
+<div id="setup">
+  <div class="card">
+    <h2>Flight Mesh</h2>
+    <p>Queue messages with no signal. They send themselves the moment Wi-Fi is back.</p>
+    <label for="name">Your name</label>
+    <input id="name" placeholder="e.g. Milo" autocomplete="off">
+    <label for="channel">Shared channel code</label>
+    <div class="field">
+      <input id="channel" placeholder="tui-xxxxxx" autocomplete="off" spellcheck="false">
+      <button id="gen" type="button">New code</button>
+    </div>
+    <button class="primary" id="start" type="button">Start</button>
+    <div class="hint">Both people must use the same channel code. The other side can also just subscribe to <code>ntfy.sh/&lt;code&gt;</code> in the ntfy app and reply from there.</div>
+  </div>
+</div>
+
+<div id="chat" class="hidden" style="flex:1;display:flex;flex-direction:column;min-height:0">
+  <div id="list"></div>
+  <div id="bar">
+    <textarea id="input" rows="1" placeholder="Write a message — it waits until there's signal"></textarea>
+    <button id="send" type="button">Queue</button>
+  </div>
+</div>
+
+<script>
+const NTFY = 'https://ntfy.sh';
+const $ = s => document.querySelector(s);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v) } catch { return d } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} }
+};
+
+let config = store.get('fm-config', null);
+let messages = store.get('fm-messages', []);
+let since = store.get('fm-since', 'all');
+let busy = false, syncOk = false, lastSync = 0;
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const hhmm = ts => new Date(ts).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+const save = () => { messages = messages.slice(-300); store.set('fm-messages', messages) };
+
+function queuedCount() { return messages.filter(m => m.dir === 'out' && m.status !== 'sent').length }
+
+function setStatus() {
+  const pill = $('#pill');
+  const q = queuedCount();
+  if (!config) { pill.textContent = 'setup'; pill.className = 'pill off'; return }
+  if (syncOk) {
+    pill.textContent = 'online';
+    pill.className = 'pill on';
+  } else {
+    pill.textContent = q ? 'offline · ' + q + ' queued' : 'offline';
+    pill.className = 'pill off';
+  }
+  $('#send').textContent = navigator.onLine ? 'Send' : 'Queue';
+}
+
+function render() {
+  const list = $('#list');
+  const stick = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+  if (!messages.length) {
+    list.innerHTML = '<div class="empty">No messages yet.<br>Write anything below — with no signal it stays queued here and goes out on its own when the laptop or phone sees Wi-Fi again.</div>';
+  } else {
+    list.innerHTML = messages.map(m => {
+      const mine = m.dir === 'out';
+      const pending = mine && m.status !== 'sent';
+      const who = mine ? 'You' : esc(m.from || 'Them');
+      const st = mine ? '<span class="dot' + (pending ? '' : ' sent') + '"></span>' + (pending ? (m.status === 'failed' ? 'retrying' : 'queued') : 'sent') : '';
+      return '<div class="row ' + (mine ? 'out' : 'in') + '"><div class="bubble' + (pending ? ' pending' : '') + '">' +
+        '<div class="meta"><span>' + who + ' · ' + hhmm(m.ts) + '</span>' + st + '</div>' +
+        esc(m.text) + '</div></div>';
+    }).join('');
+  }
+  if (stick) list.scrollTop = list.scrollHeight;
+  setStatus();
+}
+
+async function publish(m) {
+  const r = await fetch(NTFY, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ topic: config.channel, title: config.name, message: m.text, tags: ['airplane'] })
+  });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const j = await r.json();
+  if (!j || !j.id) throw new Error('unexpected reply');
+  return j.id;
+}
+
+async function flush() {
+  const pending = messages.filter(m => m.dir === 'out' && m.status !== 'sent');
+  for (const m of pending) {
+    try {
+      const id = await publish(m);
+      m.id = id;
+      m.status = 'sent';
+      syncOk = true;
+      lastSync = Date.now();
+      save(); render();
+    } catch {
+      m.status = 'failed';
+      save(); render();
+      return false;
+    }
+  }
+  return true;
+}
+
+async function poll() {
+  const r = await fetch(NTFY + '/' + encodeURIComponent(config.channel) + '/json?poll=1&since=' + encodeURIComponent(since), { cache: 'no-store' });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const text = await r.text();
+  const ids = new Set(messages.map(m => m.id).filter(Boolean));
+  let changed = false, last = null;
+  for (const line of text.split('\n')) {
+    const t = line.trim();
+    if (!t) continue;
+    let e;
+    try { e = JSON.parse(t) } catch { continue }
+    if (e.event !== 'message' || !e.id) continue;
+    last = e.id;
+    if (ids.has(e.id)) continue;
+    ids.add(e.id);
+    if (e.title === config.name) continue;
+    messages.push({ id: e.id, dir: 'in', from: e.title || 'Them', text: e.message || '', ts: (e.time || Math.floor(Date.now() / 1000)) * 1000, status: 'sent' });
+    changed = true;
+  }
+  if (last && last !== since) { since = last; store.set('fm-since', since) }
+  if (changed) { messages.sort((a, b) => a.ts - b.ts); save(); render() }
+}
+
+async function tick() {
+  if (busy || !config) return;
+  busy = true;
+  try {
+    if (!navigator.onLine) throw new Error('offline');
+    if (!(await flush())) throw new Error('send failed');
+    await poll();
+    syncOk = true;
+    lastSync = Date.now();
+  } catch {
+    syncOk = false;
+  }
+  busy = false;
+  setStatus();
+}
+
+function send() {
+  if (!config) return;
+  const input = $('#input');
+  const text = input.value.trim();
+  if (!text) return;
+  messages.push({ id: null, dir: 'out', from: config.name, text, ts: Date.now(), status: 'queued' });
+  input.value = '';
+  autosize();
+  save(); render(); tick();
+}
+
+function autosize() {
+  const i = $('#input');
+  i.style.height = 'auto';
+  i.style.height = Math.min(i.scrollHeight, 120) + 'px';
+}
+
+function showChat() {
+  $('#setup').classList.add('hidden');
+  $('#chat').classList.remove('hidden');
+  $('#edit').classList.remove('hidden');
+  $('#invite').classList.remove('hidden');
+  $('#title').textContent = config.name + ' · #' + config.channel;
+  render();
+  tick();
+}
+
+function showSetup() {
+  $('#chat').classList.add('hidden');
+  $('#setup').classList.remove('hidden');
+  $('#edit').classList.add('hidden');
+  $('#invite').classList.add('hidden');
+  $('#title').textContent = 'Flight Mesh';
+  if (config) {
+    $('#name').value = config.name;
+    $('#channel').value = config.channel;
+  } else if (!$('#channel').value) {
+    $('#gen').click();
+  }
+  setStatus();
+}
+
+function newCode() {
+  const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const buf = crypto.getRandomValues(new Uint8Array(6));
+  return 'tui-' + Array.from(buf, b => abc[b % abc.length]).join('');
+}
+
+$('#gen').onclick = () => { $('#channel').value = newCode() };
+$('#start').onclick = () => {
+  const name = $('#name').value.trim() || 'Me';
+  const channel = $('#channel').value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  if (!channel) { $('#channel').focus(); return }
+  config = { name, channel };
+  store.set('fm-config', config);
+  showChat();
+};
+$('#invite').onclick = async () => {
+  if (!config) return;
+  const url = location.origin + location.pathname;
+  const text = 'Flight Mesh (offline queue chat): open ' + url + ' and use name "' + config.name + '" + channel code ' + config.channel + ' — or subscribe to ntfy.sh/' + config.channel + ' in the ntfy app.';
+  try {
+    if (navigator.share) { await navigator.share({ title: 'Flight Mesh', text }) }
+    else { await navigator.clipboard.writeText(text); $('#invite').textContent = 'copied'; setTimeout(() => { $('#invite').textContent = 'invite' }, 1500) }
+  } catch {}
+};
+$('#edit').onclick = () => {
+  config = null;
+  store.set('fm-config', null);
+  showSetup();
+};
+$('#send').onclick = send;
+$('#input').addEventListener('input', autosize);
+$('#input').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() }
+});
+window.addEventListener('online', () => { setStatus(); tick() });
+window.addEventListener('offline', setStatus);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) tick() });
+setInterval(tick, 4000);
+
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+if (config) showChat(); else showSetup();
+</script>
+</body>
+</html>
