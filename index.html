@@ -124,7 +124,7 @@ a.primary{display:block;text-align:center;text-decoration:none}
 
 <script src="qrcode.js"></script>
 <script>
-const SERVERS = ['https://ntfy.adminforge.de', 'https://ntfy.envs.net', 'https://ntfy.mzte.de', 'https://ntfy.sh'];
+const SERVERS = ['https://ntfy.envs.net', 'https://ntfy.adminforge.de', 'https://ntfy.sh'];
 const $ = s => document.querySelector(s);
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v) } catch { return d } },
@@ -206,6 +206,14 @@ function handOff(m) {
   location.href = smsUrl(config.phone, m.text);
 }
 
+async function shareMsg(m) {
+  const text = m.text + ' — ' + (config ? config.name : '');
+  try {
+    if (navigator.share) { await navigator.share({ text }); return }
+    await navigator.clipboard.writeText(text);
+  } catch {}
+}
+
 function setStatus() {
   const pill = $('#pill');
   const q = queuedCount();
@@ -234,9 +242,14 @@ function render() {
       const label = !pending ? 'sent' : (m.status === 'sat' ? 'via Messages' : (m.status === 'failed' ? 'retrying' : 'queued'));
       const st = mine ? '<span class="dot' + dotCls + '"></span>' + label : '';
       let act = '';
-      if (mine && pending && config.phone) {
-        act = '<br><button class="act" data-act="msg" data-i="' + i + '" type="button">✈︎ ' + (m.status === 'sat' ? 'reopen in Messages' : 'send via Messages') + '</button>' +
-              ' <button class="act" data-act="qr" data-i="' + i + '" type="button">▦ relay via nearby phone</button>';
+      if (mine) {
+        const parts = [];
+        if (pending && config.phone) {
+          parts.push('<button class="act" data-act="msg" data-i="' + i + '" type="button">✈︎ ' + (m.status === 'sat' ? 'reopen in Messages' : 'send via Messages') + '</button>');
+          parts.push('<button class="act" data-act="qr" data-i="' + i + '" type="button">▦ relay via nearby phone</button>');
+        }
+        parts.push('<button class="act" data-act="share" data-i="' + i + '" type="button">↗ share</button>');
+        act = '<br>' + parts.join(' ');
       }
       return '<div class="row ' + (mine ? 'out' : 'in') + '"><div class="bubble' + (pending ? ' pending' : '') + '">' +
         '<div class="meta"><span>' + who + ' · ' + hhmm(m.ts) + '</span>' + st + '</div>' +
@@ -245,7 +258,8 @@ function render() {
     list.querySelectorAll('.act').forEach(b => {
       b.onclick = () => {
         const m = messages[+b.dataset.i];
-        if (b.dataset.act === 'qr') showQr(m); else handOff(m);
+        const a = b.dataset.act;
+        if (a === 'qr') showQr(m); else if (a === 'share') shareMsg(m); else handOff(m);
       };
     });
   }
@@ -292,36 +306,37 @@ async function flush() {
   return true;
 }
 
+let pollIdx = 0;
+
 async function poll() {
+  const s = SERVERS[pollIdx++ % SERVERS.length];
   let any = false, changed = false;
-  const seen = new Set();
-  for (const m of messages) if (m.id) seen.add((m.src || '') + '|' + m.id);
-  for (const s of SERVERS) {
-    try {
-      const r = await fetchT(s + '/' + encodeURIComponent(config.channel) + '/json?poll=1&since=' + encodeURIComponent(sinceMap[s] || 'all'), { cache: 'no-store' });
-      if (!r.ok) continue;
-      const text = await r.text();
-      const tt = text.trim();
-      if (tt && tt[0] !== '{') continue;
-      any = true;
-      let last = null;
-      for (const line of tt ? tt.split('\n') : []) {
-        const t = line.trim();
-        if (!t) continue;
-        let e;
-        try { e = JSON.parse(t) } catch { continue }
-        if (e.event !== 'message' || !e.id) continue;
-        last = e.id;
-        const key = s + '|' + e.id;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        if (e.title === config.name) continue;
-        messages.push({ id: e.id, src: s, dir: 'in', from: e.title || 'Them', text: e.message || '', ts: (e.time || Math.floor(Date.now() / 1000)) * 1000, status: 'sent' });
-        changed = true;
-      }
-      if (last && sinceMap[s] !== last) { sinceMap[s] = last; store.set('fm-since', sinceMap) }
-    } catch {}
-  }
+  try {
+    const r = await fetchT(s + '/' + encodeURIComponent(config.channel) + '/json?poll=1&since=' + encodeURIComponent(sinceMap[s] || 'all'), { cache: 'no-store' });
+    if (!r.ok) return r.status === 429;
+    const text = await r.text();
+    const tt = text.trim();
+    if (tt && tt[0] !== '{') return false;
+    any = true;
+    const seen = new Set();
+    for (const m of messages) if (m.id) seen.add((m.src || '') + '|' + m.id);
+    let last = null;
+    for (const line of tt ? tt.split('\n') : []) {
+      const t = line.trim();
+      if (!t) continue;
+      let e;
+      try { e = JSON.parse(t) } catch { continue }
+      if (e.event !== 'message' || !e.id) continue;
+      last = e.id;
+      const key = s + '|' + e.id;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (e.title === config.name) continue;
+      messages.push({ id: e.id, src: s, dir: 'in', from: e.title || 'Them', text: e.message || '', ts: (e.time || Math.floor(Date.now() / 1000)) * 1000, status: 'sent' });
+      changed = true;
+    }
+    if (last && sinceMap[s] !== last) { sinceMap[s] = last; store.set('fm-since', sinceMap) }
+  } catch {}
   if (changed) { messages.sort((a, b) => a.ts - b.ts); save(); render() }
   return any;
 }
@@ -426,7 +441,7 @@ $('#input').addEventListener('keydown', e => {
 window.addEventListener('online', () => { setStatus(); tick() });
 window.addEventListener('offline', setStatus);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) tick() });
-setInterval(tick, 4000);
+setInterval(tick, 5000);
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
